@@ -146,6 +146,7 @@
   #view-settings .panel .pair button { flex: 1; margin: 0; padding-left: 8px; padding-right: 8px; }
   /* while typing on a phone the sheet fills exactly the area above the keyboard */
   #sheet.typing { margin: var(--vvt, 0px) auto auto; height: var(--vvh, 100dvh); max-height: none; border-radius: 0; }
+  #sheet.typing::backdrop { background: var(--bg); }
   .typing .sheet-head { padding-top: calc(6px + env(safe-area-inset-top)); }
   .typing .sheet-foot { padding-top: 8px; padding-bottom: 8px; margin-top: auto; }
   .typing .sheet-foot button { min-height: 44px; }
@@ -580,7 +581,8 @@ const fitSheet = () => {
   if (!typing) return;
   sheet.style.setProperty('--vvh', (v?.height ?? innerHeight) + 'px');
   sheet.style.setProperty('--vvt', (v?.offsetTop ?? 0) + 'px');
-  field.scrollIntoView({ block: 'center' });
+  // 'nearest' keeps the type chips and 제목 on screen unless the field is really hidden
+  (field.closest('label') ?? field).scrollIntoView({ block: 'nearest' });
 };
 $('sheet').addEventListener('focusin', fitSheet);
 $('sheet').addEventListener('close', () => $('sheet').classList.remove('typing'));
