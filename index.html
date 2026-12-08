@@ -108,9 +108,6 @@
   #ask form { display: flex; gap: 8px; }
   #ask button { flex: 1; border-radius: 999px; }
   #chips button[aria-pressed=true] { background: var(--bg); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--text); }
-  .attach { display: block; position: relative; text-align: center; padding: 12px; margin-bottom: 14px; border: 1.5px dashed var(--line); border-radius: 12px; cursor: pointer; }
-  .attach input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
-  .attach:has(:focus-visible) { outline: 1.5px solid #b0b5bd; }
   .shot { display: block; max-width: 100%; max-height: 320px; margin: 0 auto 8px; border-radius: 12px; }
   .unshot { display: block; margin: 0 auto 8px; background: none; color: var(--sub); font-size: 13px; }
   /* spacing and weight pass */
@@ -121,7 +118,6 @@
   #chips:not(:empty) { margin-top: 0; }
   textarea { resize: none; line-height: 1.55; }
   article label { display: block; }
-  .attach { color: var(--sub); font-size: 14px; border-color: color-mix(in srgb, var(--sub) 40%, transparent); }
   .sheet-foot { border-top: 1px solid var(--line); }
   #view-settings h1 { margin: 8px 0 24px; }
   #view-settings small { display: block; line-height: 1.6; }
@@ -148,11 +144,23 @@
   #view-settings .panel small { margin-top: 10px; }
   .pair { display: flex; gap: 8px; }
   #view-settings .panel .pair button { flex: 1; margin: 0; padding-left: 8px; padding-right: 8px; }
-  #sheet { margin-bottom: var(--kb, 0px); max-height: calc(var(--vvh, 100dvh) - 16px); }
+  /* while typing on a phone the sheet fills exactly the area above the keyboard */
+  #sheet.typing { margin: var(--vvt, 0px) auto auto; height: var(--vvh, 100dvh); max-height: none; border-radius: 0; }
+  .typing .sheet-head { padding-top: calc(6px + env(safe-area-inset-top)); }
+  .typing .sheet-foot { padding-top: 8px; padding-bottom: 8px; margin-top: auto; }
+  .typing .sheet-foot button { min-height: 44px; }
+  /* home screen app on iOS: keep the title clear of the status bar blur */
+  @media (display-mode: standalone) { body { padding-top: calc(32px + env(safe-area-inset-top)); } }
   /* iOS status bar: paint it solid instead of letting content blur through */
   body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: var(--bg); z-index: 5; }
   /* iOS only sends taps on blank areas when the target looks clickable */
   body:has(#search:not([hidden])) { cursor: pointer; min-height: 100dvh; }
+  .field { position: relative; }
+  .attach { position: absolute; top: -8px; right: -8px; display: flex; align-items: center; justify-content: center; width: 40px; height: 36px; border-radius: 10px; color: var(--sub); cursor: pointer; }
+  .attach input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+  .attach:has(:focus-visible) { outline: 1.5px solid #b0b5bd; }
+  .attach i { display: flex; }
+  .attach svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 </style>
 </head>
 <body>
@@ -205,7 +213,7 @@
 
 <script>
 const $ = id => document.getElementById(id);
-const FIELDS = { title: '제목', body: '내용', app: '브랜드·앱', tags: '태그' };
+const FIELDS = { title: '제목', body: '내용', app: '브랜드', tags: '태그' };
 const TYPES = { push: '푸시', title: '타이틀', etc: '기타' };
 // entries saved before types existed are all pushes
 const typeOf = item => Object.hasOwn(TYPES, item.type) ? item.type : 'push';
@@ -288,7 +296,7 @@ function picture(item) {
   const state = { data: null, has: !!item.hasImage, changed: false };
   const preview = el('img', { className: 'shot', alt: '첨부 이미지', hidden: true });
   const remove = el('button', { className: 'unshot', textContent: '이미지 빼기', hidden: !state.has });
-  const input = el('input', { type: 'file', accept: 'image/*' });
+  const input = el('input', { type: 'file', accept: 'image/*', ariaLabel: '이미지 첨부' });
   const show = data => { preview.src = data || ''; preview.hidden = !data; };
   input.onchange = async () => {
     if (!input.files[0]) return;
@@ -302,7 +310,7 @@ function picture(item) {
   };
   remove.onclick = () => { state.data = null; state.has = false; state.changed = true; show(null); remove.hidden = true; };
   if (state.has) images('readonly', s => s.get(item.id)).then(data => state.changed || show(data)).catch(() => {});
-  return { state, nodes: [preview, remove, el('label', { className: 'attach' }, '이미지 첨부', input)] };
+  return { state, nodes: [preview, remove], attach: el('label', { className: 'attach' }, el('i', { innerHTML: icon('M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM4 16l5-5 4 4 3-3 4 4M15.5 8.5h.01') }), input) };
 }
 
 function form(item) {
@@ -342,8 +350,13 @@ let closeSheet;
 function openSheet(item) {
   $('brands').replaceChildren(...[...new Set(load().map(it => it.app.trim()).filter(Boolean))].map(value => el('option', { value })));
   const { card, values } = form(item);
-  const { state: shot, nodes } = picture(item);
-  card.querySelector('textarea').parentElement.after(...nodes);
+  const { state: shot, nodes, attach } = picture(item);
+  // the file input cannot sit inside the 내용 label, so it is laid over that label's line
+  const body = card.querySelector('textarea').parentElement;
+  const field = el('div', { className: 'field' });
+  body.before(field);
+  field.append(body, attach);
+  field.after(...nodes);
   const id = item.id || crypto.randomUUID();
   const initial = JSON.stringify(values());
   const filled = () => shot.has || ['title', 'body', 'app', 'tags'].some(k => values()[k].trim());
@@ -559,13 +572,18 @@ $('export').onclick = () => {
   download(csv, 'text/csv', 'copy-archive.csv');
 };
 
-// keep the sheet above the on-screen keyboard
+// not run on blur: moving the sheet then would make a tap on 저장 miss
 const fitSheet = () => {
-  const v = visualViewport, css = $('sheet').style;
-  css.setProperty('--kb', Math.max(0, innerHeight - v.height - v.offsetTop) + 'px');
-  css.setProperty('--vvh', v.height + 'px');
-  if ($('sheet').contains(document.activeElement)) document.activeElement.scrollIntoView({ block: 'nearest' });
+  const sheet = $('sheet'), field = document.activeElement, v = window.visualViewport;
+  const typing = matchMedia('(pointer: coarse)').matches && sheet.contains(field) && field.matches('textarea, input:not([type=file])');
+  sheet.classList.toggle('typing', typing);
+  if (!typing) return;
+  sheet.style.setProperty('--vvh', (v?.height ?? innerHeight) + 'px');
+  sheet.style.setProperty('--vvt', (v?.offsetTop ?? 0) + 'px');
+  field.scrollIntoView({ block: 'center' });
 };
+$('sheet').addEventListener('focusin', fitSheet);
+$('sheet').addEventListener('close', () => $('sheet').classList.remove('typing'));
 if (window.visualViewport) visualViewport.onresize = visualViewport.onscroll = fitSheet;
 
 // taps on results keep the search, so copying or starring does not wipe it
