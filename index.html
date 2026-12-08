@@ -146,6 +146,13 @@
   #view-settings .panel button { width: 100%; min-height: 52px; border-radius: 999px; }
   #view-settings .panel button + button { margin-top: 8px; }
   #view-settings .panel small { margin-top: 10px; }
+  .pair { display: flex; gap: 8px; }
+  #view-settings .panel .pair button { flex: 1; margin: 0; padding-left: 8px; padding-right: 8px; }
+  #sheet { margin-bottom: var(--kb, 0px); max-height: calc(var(--vvh, 100dvh) - 16px); }
+  /* iOS status bar: paint it solid instead of letting content blur through */
+  body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: var(--bg); z-index: 5; }
+  /* iOS only sends taps on blank areas when the target looks clickable */
+  body:has(#search:not([hidden])) { cursor: pointer; min-height: 100dvh; }
 </style>
 </head>
 <body>
@@ -172,7 +179,7 @@
     <label>Anthropic API 키 <input id="key" type="password" autocomplete="off"></label>
     <small>키는 이 브라우저에만 저장되며, 비우면 삭제됩니다.<br>공용 기기에서는 쓰지 마세요.<br><br>캡처 등록에 고른 이미지는 글자 추출을 위해 Anthropic으로 전송되고, 앱에는 저장하지 않습니다.</small>
   </div>
-  <div class="panel"><button id="backup">백업 파일 저장</button><button id="restore">백업 불러오기</button><input id="restoreFile" type="file" accept=".json,application/json" hidden>
+  <div class="panel"><div class="pair"><button id="backup">백업 내보내기</button><button id="restore">백업 불러오기</button></div><input id="restoreFile" type="file" accept=".json,application/json" hidden>
     <small>문구와 첨부 이미지를 파일 하나로 저장합니다. API 키는 넣지 않습니다. 불러올 때 이미 있는 문구는 그대로 둡니다.</small></div>
   <div class="panel"><button id="export">CSV 내보내기</button></div>
 </main>
@@ -386,7 +393,8 @@ $('sheet').oncancel = e => { if (e.target !== $('sheet')) return; e.preventDefau
 
 $('paste').onclick = () => {
   const card = openSheet({ type: typeFilter, title: '', body: '', app: '', tags: '' });
-  card.querySelector(typeFilter === 'title' ? 'input' : 'textarea').focus();
+  // on phones the keyboard would cover the sheet before it is seen
+  if (!matchMedia('(pointer: coarse)').matches) card.querySelector(typeFilter === 'title' ? 'input' : 'textarea').focus();
 };
 
 $('files').oncancel = () => $('files').blur();
@@ -511,7 +519,14 @@ $('backup').onclick = async () => {
     const items = load();
     const pictures = {};
     for (const it of items.filter(x => x.hasImage)) pictures[it.id] = await images('readonly', s => s.get(it.id));
-    download(JSON.stringify({ app: 'copy-archive', items, images: pictures }), 'application/json', `copy-archive-backup-${new Date().toLocaleDateString('sv')}.json`);
+    const json = JSON.stringify({ app: 'copy-archive', items, images: pictures });
+    const name = `copy-archive-backup-${new Date().toLocaleDateString('sv')}.json`;
+    const data = { files: [new File([json], name, { type: 'application/json' })] };
+    if (navigator.canShare?.(data)) {
+      try { return await navigator.share(data); }
+      catch (e) { if (e.name === 'AbortError') return; }
+    }
+    download(json, 'application/json', name);
   } catch (e) { ask('백업 실패: ' + e.message, false); }
 };
 
@@ -543,6 +558,21 @@ $('export').onclick = () => {
   const csv = '﻿' + rows.map(r => r.map(csvCell).join(',')).join('\r\n');
   download(csv, 'text/csv', 'copy-archive.csv');
 };
+
+// keep the sheet above the on-screen keyboard
+const fitSheet = () => {
+  const v = visualViewport, css = $('sheet').style;
+  css.setProperty('--kb', Math.max(0, innerHeight - v.height - v.offsetTop) + 'px');
+  css.setProperty('--vvh', v.height + 'px');
+  if ($('sheet').contains(document.activeElement)) document.activeElement.scrollIntoView({ block: 'nearest' });
+};
+if (window.visualViewport) visualViewport.onresize = visualViewport.onscroll = fitSheet;
+
+// taps on results keep the search, so copying or starring does not wipe it
+document.body.addEventListener('click', e => {
+  if ($('search').hidden || e.composedPath().some(n => ['list', 'search', 'searchToggle', 'sheet', 'ask'].includes(n.id))) return;
+  $('searchToggle').click();
+});
 
 $('search').oninput = render;
 for (const b of document.querySelectorAll('.back')) b.onclick = () => location.replace('#list');
