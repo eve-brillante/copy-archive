@@ -162,6 +162,9 @@
   .attach:has(:focus-visible) { outline: 1.5px solid #b0b5bd; }
   .attach i { display: flex; }
   .attach svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  #sheet { touch-action: pan-y; }
+  #sheet .chips { overflow-x: hidden; flex-wrap: wrap; }
+  #sheetBody { overflow-x: hidden; overscroll-behavior: contain; }
 </style>
 </head>
 <body>
